@@ -537,34 +537,77 @@ def _execute_reward_ad_watch(sb, identifier: str) -> bool:
 
 
 # ====================== 登录流程 ======================
+EMAIL_SELECTORS = [
+    'input#email',
+    'input[type="email"]',
+    'input[name="email"]',
+    'input[autocomplete="email"]',
+]
+PASSWORD_SELECTORS = [
+    'input#password',
+    'input[type="password"]',
+    'input[name="password"]',
+    'input[autocomplete="current-password"]',
+]
+LOGIN_BUTTON_SELECTORS = [
+    'button.login-btn',
+    'button[type="submit"]',
+    'form button',
+]
+
+
+def _wait_first_visible(sb, selectors, timeout):
+    """在 timeout 内轮询多个定位，返回第一个可见的；都没有返回 None。不抛异常。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for sel in selectors:
+            try:
+                if sb.is_element_visible(sel):
+                    return sel
+            except Exception:
+                continue
+        time.sleep(0.5)
+    return None
+
+
 def login(sb, email: str, password: str) -> bool:
     log("访问登录页...")
     sb.uc_open_with_reconnect(LOGIN_URL, reconnect_time=10)
     time.sleep(4)
-    try:
-        sb.wait_for_element_visible('input#email', timeout=15)
-        log("✅ 找到登录表单")
-    except TimeoutException:
+    email_sel = _wait_first_visible(sb, EMAIL_SELECTORS, timeout=25)
+    if not email_sel:
         log("未找到登录表单，重新连接...", "WARN")
         sb.uc_open_with_reconnect(LOGIN_URL, reconnect_time=10)
         time.sleep(5)
-        try:
-            sb.wait_for_element_visible('input#email', timeout=10)
-        except TimeoutException:
-            log("仍然未找到登录表单", "ERROR")
-            return False
-    sb.type('input#email', email)
+        email_sel = _wait_first_visible(sb, EMAIL_SELECTORS, timeout=20)
+    if not email_sel:
+        log("仍然未找到登录表单", "ERROR")
+        return False
+    log("✅ 找到登录表单")
+    sb.type(email_sel, email)
     time.sleep(0.5)
-    sb.type('input#password', password)
+    pwd_sel = _wait_first_visible(sb, PASSWORD_SELECTORS, timeout=10)
+    sb.type(pwd_sel or 'input[type="password"]', password)
     time.sleep(0.5)
     if not wait_for_turnstile_success(sb, timeout=35):
         log("登录 Turnstile 未通过", "ERROR")
         return False
     log("提交登录...")
-    try:
-        sb.click('button.login-btn')
-    except Exception:
-        sb.execute_script('document.querySelector("form#login-form").submit()')
+    clicked = False
+    for sel in LOGIN_BUTTON_SELECTORS:
+        try:
+            if sb.is_element_visible(sel):
+                sb.click(sel)
+                clicked = True
+                break
+        except Exception:
+            continue
+    if not clicked:
+        sb.execute_script('''
+            var b = document.querySelector('button[type="submit"]') || document.querySelector('form button');
+            if (b) { b.click(); }
+            else { var f = document.querySelector('form'); if (f && f.requestSubmit) f.requestSubmit(); }
+        ''')
     log("等待跳转到仪表盘...")
     for _ in range(15):
         if "/dashboard" in sb.get_current_url() or "/client/dashboard" in sb.get_current_url():
