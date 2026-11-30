@@ -12,7 +12,7 @@ on:
 
 permissions:
   actions: write
-  contents: read
+  contents: write
 
 jobs:
   restart:
@@ -79,3 +79,13 @@ jobs:
           delete_workflow_pattern: ${{ github.workflow }}
           retain_days: 0
           keep_minimum_runs: 2
+
+      - name: 续命提交（防60天停跑）
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          date -u "+%Y-%m-%d %H:%M UTC" > .keepalive
+          git add .keepalive
+          git commit -m "chore: keepalive $(date -u +%F)" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
